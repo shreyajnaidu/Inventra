@@ -1,89 +1,181 @@
-#  InventoryOS — Smart SaaS Inventory Management
+# Inventra — Event-Driven Inventory Management System
 
-InventoryOS is a modern, event-driven, multi-tenant inventory management system designed for scale. It allows multiple brands to seamlessly manage their products, track live stock updates, and confidently handle high-concurrency purchase scenarios without race conditions.
+Inventra is a multi-tenant SaaS platform designed to streamline inventory management across multiple businesses. It enables organizations to manage products, monitor stock levels in real time, and process simultaneous purchase requests while maintaining data consistency.
+
+The system combines atomic database operations, asynchronous event processing, and real-time communication to provide a responsive inventory management experience.
 
 ---
 
-## Architecture & Core Concepts
+## Architecture & Core Engineering Concepts
 
 ### 1. Multi-Tenant Architecture
-Instead of building for a single store, the underlying database models are strictly partitioned by `brandId`. When a user registers an account, the system dynamically provisions a workspace for their brand. All incoming REST, webhook, and Socket queries interact strictly within this filtered namespace.
 
-### 2. High-Concurrency Event Handling (Atomic Drops)
-Handling large volumes of simultaneous purchase requests requires protecting inventory consistency.
-- **Problem**: 2 global users trying to reserve the last 1 pair of shoes identically over the network.
-- **Solution**: Implemented native MongoDB `$expr` checks nested inside atomic update calls (`findOneAndUpdate`) to guarantee stock levels natively deflect against zero or sub-zero states.
+Inventra allows multiple businesses to operate independently within a shared application infrastructure.
 
-### 3. Event-Driven Side-Effects (BullMQ & Redis)
-Actions like triggering real-time UI stock updates, sending low-stock notification emails to team members, or broadcasting to configured third-party webhooks are completely decoupled into `inventory-events` queues via **BullMQ + Redis**, ensuring the primary API stays lightweight, highly available, and instantly responsive.
+Each registered business is assigned a dedicated workspace identified by a unique `brandId`. Database queries, REST API operations, webhook integrations, and socket connections are scoped to their respective tenants, ensuring logical separation of business data.
 
----
+### 2. Concurrency-Safe Inventory Management
 
-##  The Tech Stack
+When multiple customers attempt to purchase a limited-stock product simultaneously, traditional read-and-update operations can introduce race conditions and inventory inconsistencies.
 
-### Client Framework
-* **React 18** via Vite (Optimized HMR Build)
-* **Axios** (Robust, intercepted networking config wrapper)
-* **Socket.io Client** (Durable 2-way WebSockets)
-* **CSS 3 / Premium Dark Variables** (Fully tailorable custom design system without the bulk of UI kits)
+Inventra addresses this challenge through:
 
-### Server Framework
-* **Node.js + Express** (High-performance API handling)
-* **Express Validator** (Strict security layer checking incoming HTTP request schemas)
-* **Socket.io** (Room-partitioned real-time WebSocket communication)
+- Atomic database updates using MongoDB's `findOneAndUpdate()`.
+- Conditional stock validation through MongoDB's `$expr` operator.
+- Prevention of overselling and negative inventory quantities.
+- Consistent inventory updates during concurrent purchase requests.
 
-### Persistence & Queues
-* **MongoDB & Mongoose ODM** (High-throughput NoSQL document storage)
-* **Redis** (Handles caching strategies and event queue state)
-* **BullMQ** (Professional-grade Node.js distributed jobs engine)
+### 3. Event-Driven Background Processing
 
-### External Tools
-* **Nodemailer** (Constructing and dispatching intelligent SMTP updates)
-* **HMAC / Crypto** (Generating hashed signatures to cryptographically secure the webhook payloads mapping out of the system)
+Inventra utilizes Redis and BullMQ to decouple secondary operations from the primary API request lifecycle.
+
+Inventory events are dispatched to the `inventory-events` queue, where background workers independently handle:
+
+- Real-time stock synchronization.
+- Automated low-stock email notifications.
+- Third-party webhook delivery.
+- Product availability updates.
+
+This architecture reduces synchronous processing overhead and improves API responsiveness.
 
 ---
 
-##  Setup & Installation
+## Technology Stack
 
-### Requirements
-You will need instances of both `MongoDB` and `Redis` running on your local machine to fully utilize the system.
+### Frontend
 
-### 1. Install Dependencies
-Install modules for both frontend and backend configurations:
+| Technology | Purpose |
+|---|---|
+| React 18 | Component-based user interface |
+| Vite | Development server and build tooling |
+| Axios | HTTP requests and interceptors |
+| Socket.io Client | Real-time inventory synchronization |
+| CSS3 | Custom responsive dark-themed interface |
+
+### Backend
+
+| Technology | Purpose |
+|---|---|
+| Node.js | Server-side JavaScript runtime |
+| Express.js | REST API architecture |
+| Express Validator | Request validation |
+| Socket.io | Tenant-scoped real-time communication |
+
+### Database & Event Infrastructure
+
+| Technology | Purpose |
+|---|---|
+| MongoDB | Persistent inventory and business data storage |
+| Mongoose | Database modeling and document operations |
+| Redis | Caching and queue infrastructure |
+| BullMQ | Asynchronous background job processing |
+
+### Notifications & Security
+
+| Technology | Purpose |
+|---|---|
+| Nodemailer | Automated email notifications |
+| Node.js Crypto | Cryptographic signature generation |
+| HMAC-SHA256 | Webhook payload authentication |
+
+---
+
+## Setup & Installation
+
+### Prerequisites
+
+- Node.js and npm
+- MongoDB
+- Redis
+- Git
+
+Ensure MongoDB and Redis are running locally before launching the application.
+
+### 1. Install Backend Dependencies
+
 ```bash
-# Install Server Dependencies
 cd server
 npm install
+```
 
-# Install Client Dependencies
+### 2. Install Frontend Dependencies
+
+```bash
 cd ../client
 npm install
 ```
 
-### 2. Environment Variables
-Navigate into `/server/.env` and configure your credentials. Defaults have been set for immediate local bootstrapping (assuming MongoDB runs on 27017 and Redis on 6379).
+### 3. Environment Configuration
 
-### 3. Boot The Network
-**Initialize the Server:**
+Configure the required environment variables inside `server/.env`.
+
+The default local development configuration uses the following ports:
+
+| Service | Port |
+|---|---|
+| MongoDB | 27017 |
+| Redis | 6379 |
+| Vite | 5173 |
+
+Update database connections, Redis settings, and email credentials according to your environment.
+
+### 4. Start the Backend
+
 ```bash
 cd server
 npm run dev
 ```
 
-**Initialize The Client Display:**
+### 5. Start the Frontend
+
+Open a separate terminal from the project root:
+
 ```bash
 cd client
 npm run dev
 ```
 
-Visit the designated Vite endpoint locally (typically `http://localhost:5173`) to launch into the dashboard.
+Access the application at:
+
+```
+http://localhost:5173
+```
 
 ---
 
-##  Webhook Configuration (For Integrations)
-Users are capable of configuring URLs to listen to real-time events. Webhook payloads are automatically signed with `X-InventoryOS-Signature` using `SHA-256`. 
-Supported Events:
-- `stock.updated`
-- `stock.low`
-- `stock.out`
-- `purchase.completed`
+## Webhook Integration
+
+Inventra supports external application integrations through configurable webhook endpoints.
+
+When an inventory-related event occurs, the system dispatches a signed payload to the registered endpoint. Webhook signatures use HMAC-SHA256 through the `X-InventoryOS-Signature` header to enable payload authentication and integrity verification.
+
+### Supported Events
+
+| Event | Description |
+|---|---|
+| `stock.updated` | Product inventory has been modified |
+| `stock.low` | Inventory has reached a low-stock condition |
+| `stock.out` | Product inventory has been exhausted |
+| `purchase.completed` | A purchase has been successfully processed |
+
+---
+
+## Key Engineering Highlights
+
+- Multi-tenant SaaS architecture
+- Atomic database operations
+- Concurrent transaction handling
+- Race condition prevention
+- Event-driven system architecture
+- Asynchronous job queues
+- Producer-consumer design pattern
+- Real-time WebSocket communication
+- Tenant-level data isolation
+- Cryptographically signed webhooks
+- Inventory consistency management
+
+---
+
+## Project Overview
+
+Inventra demonstrates practical backend engineering and system design principles through a multi-tenant inventory management platform. Its architecture combines concurrency-safe database operations, asynchronous event processing, and real-time communication to address common challenges in modern inventory management systems.
